@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payload ⇄ JSON</title>
+<style>
+  :root{
+    --bg:#0b0f17; --bg2:#0e1320; --panel:#151b28; --panel2:#10151f; --border:#252f40;
+    --text:#e8eef6; --muted:#8593a6; --accent:#5b9dff; --accent2:#3b7ff5;
+    --glow:rgba(91,157,255,.45);
+    --green:#46d369; --red:#ff5d57; --amber:#e0a93b;
+    --key:#8de98f; --string:#aed6ff; --num:#7cc4ff; --bool:#ffb877; --null:#ff8b82;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+    color:var(--text); display:flex; flex-direction:column; overflow:hidden;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, rgba(91,157,255,.12), transparent 60%),
+      radial-gradient(1000px 700px at 110% 110%, rgba(141,233,143,.08), transparent 55%),
+      linear-gradient(160deg, var(--bg), var(--bg2));
+  }
+
+  /* animated aurora blobs */
+  .aurora{position:fixed; inset:0; z-index:0; overflow:hidden; pointer-events:none;}
+  .aurora span{
+    position:absolute; border-radius:50%; filter:blur(70px); opacity:.35;
+    animation:float 18s ease-in-out infinite;
+  }
+  .aurora span:nth-child(1){width:420px;height:420px;background:#3b7ff5;top:-120px;left:-80px;}
+  .aurora span:nth-child(2){width:380px;height:380px;background:#46d369;bottom:-140px;right:-60px;animation-delay:-6s;}
+  .aurora span:nth-child(3){width:300px;height:300px;background:#a06bff;top:40%;left:60%;animation-delay:-11s;}
+  @keyframes float{0%,100%{transform:translate(0,0) scale(1);}33%{transform:translate(40px,-30px) scale(1.1);}66%{transform:translate(-30px,25px) scale(.95);}}
+
+  header{
+    position:relative; z-index:2; padding:14px 26px;
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--border);
+    background:rgba(13,18,28,.55);
+  }
+  header h1{
+    font-size:17px; margin:0; font-weight:700; letter-spacing:.3px;
+    background:linear-gradient(90deg,#9ec5ff,#8de98f); -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  header h1 .swap{ -webkit-text-fill-color:var(--accent); animation:pulse 2.4s ease-in-out infinite; display:inline-block;}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:.85;}50%{transform:scale(1.25);opacity:1;}}
+  header .hint{font-size:12px; color:var(--muted);}
+  .field-row{display:flex; align-items:center; gap:8px; margin-left:auto;}
+  .field-row label{font-size:12px; color:var(--muted);}
+  .field-row input{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:6px 11px; font-size:13px; font-family:monospace; width:88px;
+    transition:border-color .2s, box-shadow .2s;
+  }
+  .field-row input:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--glow);}
+
+  main{
+    position:relative; z-index:1; flex:1; display:flex; flex-direction:column;
+    gap:14px; padding:18px 26px 14px; min-height:0;
+  }
+
+  .panel{
+    display:flex; flex-direction:column; min-height:0;
+    border:1px solid var(--border); border-radius:14px; overflow:hidden;
+    background:linear-gradient(180deg, rgba(21,27,40,.85), rgba(16,21,31,.85));
+    box-shadow:0 10px 40px rgba(0,0,0,.35);
+    backdrop-filter:blur(6px);
+    transition:border-color .25s, box-shadow .25s, transform .25s;
+    opacity:0; transform:translateY(14px);
+    animation:rise .5s cubic-bezier(.2,.7,.3,1) forwards;
+  }
+  .panel.json{flex:1;}
+  .panel:nth-of-type(1){animation-delay:.05s;}
+  .panel:focus-within{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent), 0 12px 46px var(--glow);}
+  @keyframes rise{to{opacity:1; transform:translateY(0);}}
+
+  .p-head{
+    padding:9px 15px; font-size:12.5px; font-weight:600; color:var(--muted);
+    display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border);
+    background:rgba(255,255,255,.02);
+  }
+  .p-head .dot{width:9px;height:9px;border-radius:50%;box-shadow:0 0 8px currentColor;}
+  .p-head.payload .dot{color:var(--amber); background:var(--amber);}
+  .p-head.json .dot{color:var(--green); background:var(--green);}
+  .p-head .tag{font-size:11px; background:var(--panel2); padding:2px 8px; border-radius:5px; color:var(--accent); font-weight:500; border:1px solid var(--border);}
+  .p-head .mini{margin-left:auto; display:flex; gap:6px;}
+  .p-head .mini button{padding:4px 10px; font-size:11px;}
+
+  .editor-wrap{position:relative; min-height:0;}
+  .panel.payload .editor-wrap{height:108px;}
+  .panel.json .editor-wrap{flex:1;}
+  textarea, .highlight{
+    position:absolute; inset:0; margin:0; border:0; width:100%; height:100%;
+    padding:14px 16px; font-family:'Cascadia Code','Consolas','SF Mono',monospace; font-size:13px;
+    line-height:1.6; tab-size:2; overflow:auto;
+  }
+  textarea{background:transparent; color:transparent; caret-color:var(--accent); z-index:2; outline:none; resize:none; white-space:pre;}
+  .panel.payload textarea, .panel.payload .highlight{white-space:pre-wrap; word-break:break-all;}
+  .highlight{z-index:1; background:var(--panel2); pointer-events:none; color:var(--text); white-space:pre;}
+  .panel.payload .highlight{white-space:pre-wrap; word-break:break-all;}
+  .highlight .tk-key{color:var(--key);}
+  .highlight .tk-str{color:var(--string);}
+  .highlight .tk-num{color:var(--num);}
+  .highlight .tk-bool{color:var(--bool);}
+  .highlight .tk-null{color:var(--null);}
+  .highlight .tk-punc{color:var(--muted);}
+
+  /* center action bar between the two panels */
+  .actions{
+    display:flex; align-items:center; justify-content:center; gap:12px;
+    margin:-4px 0;
+  }
+  .conv-btn{
+    position:relative; display:inline-flex; align-items:center; gap:9px;
+    padding:10px 20px; font-size:13.5px; font-weight:600; color:#fff; cursor:pointer;
+    border:none; border-radius:11px; overflow:hidden;
+    background:linear-gradient(135deg,var(--accent2),#6a4bff);
+    box-shadow:0 6px 22px rgba(59,127,245,.4);
+    transition:transform .15s, box-shadow .2s, filter .2s;
+  }
+  .conv-btn.down{background:linear-gradient(135deg,#2fae57,#36c4a8); box-shadow:0 6px 22px rgba(70,211,105,.35);}
+  .conv-btn:hover{transform:translateY(-2px); filter:brightness(1.08);}
+  .conv-btn:active{transform:translateY(0) scale(.97);}
+  .conv-btn .ico{font-size:16px; transition:transform .25s;}
+  .conv-btn:hover .ico{transform:translateY(3px);}
+  .conv-btn.up:hover .ico{transform:translateY(-3px);}
+  .conv-btn::after{ /* shine sweep */
+    content:''; position:absolute; top:0; left:-120%; width:60%; height:100%;
+    background:linear-gradient(110deg,transparent,rgba(255,255,255,.35),transparent);
+    transform:skewX(-20deg);
+  }
+  .conv-btn:hover::after{animation:shine .7s;}
+  @keyframes shine{to{left:130%;}}
+
+  button.ghost{
+    background:rgba(255,255,255,.04); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:7px 13px; font-size:12.5px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px; transition:background .15s, border-color .15s, transform .1s;
+  }
+  button.ghost:hover{background:rgba(91,157,255,.12); border-color:var(--accent);}
+  button.ghost:active{transform:scale(.95);}
+
+  .status{
+    position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px);
+    z-index:10; padding:9px 18px; border-radius:10px; font-size:13px; font-weight:500;
+    background:var(--panel); border:1px solid var(--border); box-shadow:0 10px 30px rgba(0,0,0,.4);
+    opacity:0; pointer-events:none; transition:opacity .25s, transform .25s; display:flex; align-items:center; gap:8px;
+  }
+  .status.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .status.ok{border-color:rgba(70,211,105,.5);} .status.ok .ic{color:var(--green);}
+  .status.err{border-color:rgba(255,93,87,.5);} .status.err .ic{color:var(--red);}
+
+  footer{position:relative; z-index:2; padding:7px 26px; font-size:11px; color:var(--muted);}
+  .saved-pill{color:var(--green); opacity:0; transition:opacity .3s;}
+  .saved-pill.show{opacity:.85;}
+</style>
+</head>
+<body>
+<div class="aurora"><span></span><span></span><span></span></div>
+
+<header>
+  <h1>Payload <span class="swap">⇅</span> JSON</h1>
+  <span class="hint">Pega el payload arriba o el JSON abajo y convierte. Se guarda solo.</span>
+  <div class="field-row">
+    <label for="wrapKey">Clave wrapper</label>
+    <input id="wrapKey" value="oIn" title="Clave que envuelve el JSON string (ej. oIn)">
+  </div>
+</header>
+
+<main>
+  <section class="panel payload">
+    <div class="p-head payload">
+      <span class="dot"></span><span>PAYLOAD</span><span class="tag">una línea, JSON escapado</span>
+      <div class="mini">
+        <button class="ghost" data-copy="payload">⧉ Copiar</button>
+        <button class="ghost" data-paste="payload">⇩ Pegar</button>
+      </div>
+    </div>
+    <div class="editor-wrap">
+      <pre class="highlight" id="payloadHl"></pre>
+      <textarea id="payload" spellcheck="false" placeholder='{"oIn":"{\"foo\":\"bar\"}"}'></textarea>
+    </div>
+  </section>
+
+  <div class="actions">
+    <button class="conv-btn down" id="btnToJson" title="Payload → JSON">
+      <span class="ico">▼</span> Payload a JSON
+    </button>
+    <button class="conv-btn up" id="btnToPayload" title="JSON → Payload">
+      JSON a Payload <span class="ico">▲</span>
+    </button>
+    <button class="ghost" id="btnSample">✦ Ejemplo</button>
+    <button class="ghost" id="btnClear">✕ Limpiar</button>
+  </div>
+
+  <section class="panel json">
+    <div class="p-head json">
+      <span class="dot"></span><span>JSON</span><span class="tag">formateado e indentado</span>
+      <div class="mini">
+        <button class="ghost" data-copy="json">⧉ Copiar</button>
+        <button class="ghost" data-paste="json">⇩ Pegar</button>
+      </div>
+    </div>
+    <div class="editor-wrap">
+      <pre class="highlight" id="jsonHl"></pre>
+      <textarea id="json" spellcheck="false" placeholder='{&#10;  "foo": "bar"&#10;}'></textarea>
+    </div>
+  </section>
+</main>
+
+<footer>Todo se procesa localmente en tu navegador. <span class="saved-pill" id="savedPill">● Guardado</span></footer>
+
+<div class="status" id="status"><span class="ic">●</span><span class="msg"></span></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const payloadTa=$('payload'), jsonTa=$('json'), wrapKeyEl=$('wrapKey');
+const payloadHl=$('payloadHl'), jsonHl=$('jsonHl');
+const statusEl=$('status'), savedPill=$('savedPill');
+const LS='payloadJsonConverter.v1';
+
+let statusTimer;
+function setStatus(msg, ok){
+  statusEl.querySelector('.msg').textContent=msg;
+  statusEl.className='status show '+(ok?'ok':'err');
+  statusEl.querySelector('.ic').textContent = ok?'✓':'✕';
+  clearTimeout(statusTimer);
+  statusTimer=setTimeout(()=>statusEl.classList.remove('show'),3200);
+}
+
+/* ---- persistence ---- */
+let saveTimer;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{
+    try{
+      localStorage.setItem(LS, JSON.stringify({
+        payload:payloadTa.value, json:jsonTa.value, key:wrapKeyEl.value
+      }));
+      savedPill.classList.add('show');
+      setTimeout(()=>savedPill.classList.remove('show'),1200);
+    }catch(e){}
+  },300);
+}
+function load(){
+  try{
+    const d=JSON.parse(localStorage.getItem(LS)||'null');
+    if(d){
+      payloadTa.value=d.payload||''; jsonTa.value=d.json||'';
+      if(d.key) wrapKeyEl.value=d.key;
+    }
+  }catch(e){}
+}
+
+/* ---- highlighter ---- */
+function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function highlightJSON(src){
+  const re=/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],]/g;
+  let out='',last=0,m;
+  while((m=re.exec(src))!==null){
+    out+=escapeHtml(src.slice(last,m.index)); last=re.lastIndex;
+    const t=m[0];
+    if(m[1]){
+      if(m[2]!==undefined) out+='<span class="tk-key">'+escapeHtml(m[1])+'</span><span class="tk-punc">'+escapeHtml(m[2])+'</span>';
+      else out+='<span class="tk-str">'+escapeHtml(m[1])+'</span>';
+    } else if(m[3]) out+='<span class="tk-bool">'+escapeHtml(t)+'</span>';
+    else if(t==='null') out+='<span class="tk-null">null</span>';
+    else if(/^[{}\[\],]$/.test(t)) out+='<span class="tk-punc">'+escapeHtml(t)+'</span>';
+    else out+='<span class="tk-num">'+escapeHtml(t)+'</span>';
+  }
+  out+=escapeHtml(src.slice(last)); return out;
+}
+function syncHl(ta,hl){
+  hl.innerHTML=highlightJSON(ta.value)+'\n';
+  hl.scrollTop=ta.scrollTop; hl.scrollLeft=ta.scrollLeft;
+}
+[[payloadTa,payloadHl],[jsonTa,jsonHl]].forEach(([ta,hl])=>{
+  ta.addEventListener('input',()=>{syncHl(ta,hl); save();});
+  ta.addEventListener('scroll',()=>{hl.scrollTop=ta.scrollTop; hl.scrollLeft=ta.scrollLeft;});
+});
+wrapKeyEl.addEventListener('input',save);
+
+/* ---- conversions ---- */
+const getKey=()=>wrapKeyEl.value.trim();
+
+function flash(panel){
+  panel.style.transform='scale(1.006)';
+  setTimeout(()=>panel.style.transform='',180);
+}
+
+function payloadToJson(){
+  const raw=payloadTa.value.trim();
+  if(!raw){setStatus('El payload está vacío.',false);return;}
+  const key=getKey();
+  try{
+    let parsed; try{parsed=JSON.parse(raw);}catch(e){parsed=undefined;}
+    let inner, note='Payload → JSON', ok=true;
+    if(parsed&&typeof parsed==='object'&&key&&Object.prototype.hasOwnProperty.call(parsed,key)){
+      const v=parsed[key]; inner=(typeof v==='string')?JSON.parse(v):v;
+    } else if(typeof parsed==='string'){ inner=JSON.parse(parsed); }
+    else if(parsed&&typeof parsed==='object'){ inner=parsed; note='Sin clave "'+key+'"; se formateó el objeto'; }
+    else throw new Error('Formato no reconocido.');
+    jsonTa.value=JSON.stringify(inner,null,2);
+    syncHl(jsonTa,jsonHl); save(); flash(jsonTa.closest('.panel'));
+    setStatus(note,ok);
+  }catch(err){ setStatus('Error al parsear: '+err.message,false); }
+}
+
+function jsonToPayload(){
+  const raw=jsonTa.value.trim();
+  if(!raw){setStatus('El JSON está vacío.',false);return;}
+  const key=getKey();
+  try{
+    const obj=JSON.parse(raw);
+    const innerString=JSON.stringify(obj);
+    payloadTa.value = key ? JSON.stringify({[key]:innerString}) : JSON.stringify(innerString);
+    syncHl(payloadTa,payloadHl); save(); flash(payloadTa.closest('.panel'));
+    setStatus('JSON → Payload',true);
+  }catch(err){ setStatus('JSON inválido: '+err.message,false); }
+}
+
+$('btnToJson').onclick=payloadToJson;
+$('btnToPayload').onclick=jsonToPayload;
+
+/* copy / paste / clear */
+document.querySelectorAll('[data-copy]').forEach(b=>{
+  b.onclick=async()=>{
+    const ta=b.dataset.copy==='payload'?payloadTa:jsonTa;
+    try{await navigator.clipboard.writeText(ta.value);}catch(e){ta.select();document.execCommand('copy');}
+    setStatus('Copiado al portapapeles',true);
+  };
+});
+document.querySelectorAll('[data-paste]').forEach(b=>{
+  b.onclick=async()=>{
+    const isP=b.dataset.paste==='payload';
+    const ta=isP?payloadTa:jsonTa, hl=isP?payloadHl:jsonHl;
+    try{ta.value=await navigator.clipboard.readText(); syncHl(ta,hl); save(); setStatus('Pegado',true);}
+    catch(e){setStatus('No se pudo leer el portapapeles; usa Ctrl+V',false);}
+  };
+});
+$('btnClear').onclick=()=>{
+  payloadTa.value=''; jsonTa.value=''; syncHl(payloadTa,payloadHl); syncHl(jsonTa,jsonHl); save();
+  setStatus('Limpiado',true);
+};
+
+/* tab inserts spaces in json editor */
+jsonTa.addEventListener('keydown',e=>{
+  if(e.key==='Tab'){e.preventDefault();const s=jsonTa.selectionStart,en=jsonTa.selectionEnd;
+    jsonTa.value=jsonTa.value.slice(0,s)+'  '+jsonTa.value.slice(en); jsonTa.selectionStart=jsonTa.selectionEnd=s+2;
+    syncHl(jsonTa,jsonHl); save();}
+});
+
+/* sample */
+const SAMPLE='{"oIn":"{\\"ChangeControls\\":{\\"ChangeControl\\":{\\"chg_cntrl_id\\":\\"DM-000022\\",\\"titl_txt\\":\\"retest alliance partner relevant + BMS CMC assessment\\",\\"lfcycl_st_txt\\":\\"in_post_execution_state__c\\",\\"cmc_event_stat\\":\\"active__v\\",\\"criticality\\":\\"[\\\\\\"major__c\\\\\\"]\\",\\"brand\\":\\"NULOJIX\\",\\"country\\":\\"AT,CH,CZ,DE,DK,ES,FI,FR,HU,IT,NL,NO,SE,SI,UK\\",\\"Restrictions\\":{\\"Restriction\\":{\\"chg_cntrl_id\\":\\"DM-000022\\",\\"impc_site\\":\\"1037\\",\\"gner_nm\\":\\"ABATACEPT\\",\\"actv_flg\\":\\"TRUE\\",\\"Materials\\":{\\"Material\\":{\\"impc_matl\\":\\"000000000001193033\\"}}}}}}}"}';
+$('btnSample').onclick=()=>{payloadTa.value=SAMPLE; syncHl(payloadTa,payloadHl); payloadToJson();};
+
+/* keyboard shortcuts: Ctrl+Enter both ways */
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){
+    e.preventDefault();
+    if(document.activeElement===jsonTa) jsonToPayload(); else payloadToJson();
+  }
+});
+
+/* init */
+load();
+syncHl(payloadTa,payloadHl); syncHl(jsonTa,jsonHl);
+</script>
+</body>
+</html>
